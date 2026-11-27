@@ -185,6 +185,10 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}
 table.t th,table.t td{padding:8px 8px;border-bottom:1px solid #2d3138;text-align:left;vertical-align:top}
 table.t th{color:var(--sub);font-weight:600;font-size:12px}
 .mob-only{display:none}
+body.report .side{display:none}
+body.report .app{grid-template-columns:1fr}
+body.report .rep{max-width:720px;margin:0 auto}
+body.report .rep .hero h1{font-size:26px}
 @media (max-width:1400px){.builder{grid-template-columns:330px minmax(0,1fr)}.builder>#bRight{grid-column:1/-1}}
 @media (max-width:980px){
  .app{grid-template-columns:1fr}
@@ -805,12 +809,13 @@ let CUR = {page: 'dashboard', id: null};
 function route() {
   const [page, id] = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
   CUR = {page, id: id ? decodeURIComponent(id) : null};
+  document.body.classList.toggle('report', page === 'r');
   const navKey = {member: 'members', program: 'programs', log: 'programs'}[page] || page;
   $('#nav').innerHTML = NAV.map(([k, t], i) => `<a href="#/${k}" class="${k === navKey ? 'on' : ''}"><span>${String(i + 1).padStart(2, '0')}</span>${t}</a>`).join('');
   render(); window.scrollTo(0, 0);
 }
 function render() {
-  const P = {dashboard: pDashboard, members: pMembers, member: pMember, assess: pAssess, builder: pBuilder, library: pLibrary, core: pCore, programs: pPrograms, program: pProgram, log: pLog, retest: pRetest, settings: pSettings}[CUR.page] || pDashboard;
+  const P = {dashboard: pDashboard, members: pMembers, member: pMember, assess: pAssess, builder: pBuilder, library: pLibrary, core: pCore, programs: pPrograms, program: pProgram, log: pLog, retest: pRetest, settings: pSettings, r: pReport}[CUR.page] || pDashboard;
   $('#main').innerHTML = P();
   if (CUR.page === 'builder') { renderBLeft(); renderBRight(); }
 }
@@ -936,7 +941,7 @@ function pMember() {
     <dt>불편함</dt><dd>${(m.disc || []).map(d => DISC[d]).join(', ') || '없음'}${m.discNote ? ' — ' + esc(m.discNote) : ''}</dd>
     <dt>과거 운동</dt><dd>${esc(m.history) || '-'}</dd></dl>`;
   if (MV.tab === 'goal') body = `<div class="chips">${(m.goals || []).map((g, i) => `<span class="chip ${i === 0 ? 'on' : ''}">${i === 0 ? '주 목표 · ' : ''}${GOALS[g]?.name}</span>`).join('')}</div><p class="small muted mt">주 목표는 반복 수·휴식·강도 기준이 되고, 보조 목표는 컨디셔닝·가동성 추가에 반영됩니다.</p>`;
-  if (MV.tab === 'assess') body = as.length ? as.map((a, i) => `<div class="li"><div><b>${fd(a.date)}</b> <span class="tiny muted">${assessedPct(a.vals)}% 평가</span>${i === 0 ? ' <span class="tag">최신</span>' : ''}<div class="mt" style="margin-top:6px">${assessSummary(a.vals)}</div></div><div class="row"><a class="btn sm" href="#/assess/${m.id}" data-act="editAssess" data-id="${a.id}">열기</a></div></div>`).join('') : emptyBox('평가 기록이 없어요', '', `<a class="btn pri" href="#/assess/${m.id}">평가 시작</a>`);
+  if (MV.tab === 'assess') body = as.length ? as.map((a, i) => `<div class="li"><div><b>${fd(a.date)}</b> <span class="tiny muted">${assessedPct(a.vals)}% 평가</span>${i === 0 ? ' <span class="tag">최신</span>' : ''}<div class="mt" style="margin-top:6px">${assessSummary(a.vals)}</div></div><div class="row"><a class="btn sm" href="#/assess/${m.id}" data-act="editAssess" data-id="${a.id}">열기</a><button class="btn sm pri" data-act="shareAssess" data-id="${a.id}">보내기</button></div></div>`).join('') : emptyBox('평가 기록이 없어요', '', `<a class="btn pri" href="#/assess/${m.id}">평가 시작</a>`);
   if (MV.tab === 'programs') body = ps.length ? ps.map(p => progRow(p)).join('') : emptyBox('프로그램이 없어요', '', `<a class="btn pri" href="#/builder/${m.id}">맞춤 플랜 생성</a>`);
   if (MV.tab === 'logs') body = ls.length ? ls.map(l => { const p = DB.programs.find(x => x.id === l.programId); return `<div class="li"><a href="#/log/${l.id}"><b>${fd(l.date)}</b> ${esc(p?.title || '')} <span class="small muted">· ${esc(p?.sessions[l.s]?.name || '')} · 완료 ${doneCount(l)}</span>${l.feedback ? `<br><span class="small muted">💬 ${esc(l.feedback)}</span>` : ''}${l.discomfort ? `<br><span class="small" style="color:var(--red)">⚠ ${esc(l.discomfort)}</span>` : ''}</a><a class="btn sm" href="#/log/${l.id}">열기</a></div>`; }).join('') : emptyBox('운동 기록이 없어요', '프로그램을 열고 [운동 기록 시작]을 누르세요.');
   if (MV.tab === 'memo') body = `<textarea id="coachMemo" style="min-height:160px" placeholder="회원 특이사항, 수업 메모, 다음 수업 계획">${esc(m.memo)}</textarea><div class="row mt" style="justify-content:flex-end"><button class="btn pri" data-act="saveMemo" data-id="${m.id}">메모 저장</button></div>`;
@@ -972,6 +977,7 @@ function pAssess() {
       <hr><h3>도와주는 운동</h3><p class="tiny muted" style="margin-top:-4px">제한 관찰·불편함 항목에 맞춘 추천이에요. 원인을 진단하는 게 아니라 움직임 개선을 돕는 운동입니다.</p>
       <div data-helpsum="assess">${helpSummary(AS.vals, eqSetOf(m.eq))}</div>
       <button class="btn block mt" data-act="corrective">▶ 도와주는 운동 루틴 만들기</button>
+      <button class="btn pri block mt" data-act="shareAssess">📤 회원에게 결과 보내기</button>
       <label class="f mt">종합 메모</label><textarea data-bind="AS.note" placeholder="전체 관찰 내용, 회원이 말한 불편감 등">${esc(AS.note)}</textarea>
       <button class="btn pri block mt" data-act="saveAssess">${AS.editingId ? '평가 수정 저장' : '평가 저장'}</button>
       <button class="btn block mt" data-act="assessToPlan">저장 후 맞춤 플랜 생성 →</button>
@@ -1371,6 +1377,72 @@ function retestView(r) {
   </div>`;
 }
 
+/* ---------------- 회원에게 결과 보내기 (회원용 결과 링크) ---------------- */
+const b64e = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = str => decodeURIComponent(escape(atob(str.replace(/-/g, '+').replace(/_/g, '/'))));
+const SC = {good: 'g', limit: 'l', pain: 'p'}, SCR = {g: 'good', l: 'limit', p: 'pain'};
+function reportData(m, a) {
+  const v = {}; Object.entries(a.vals || {}).forEach(([k, x]) => { if (SC[x]) v[k] = SC[x]; });
+  return {n: m.name.replace(/\s*\(샘플\)/, ''), d: a.date, t: DB.settings.trainer || '', e: m.eq || [], v};
+}
+function reportLink(R) { return location.origin + location.pathname + '#/r/' + b64e(JSON.stringify(R)); }
+function reportParts(R) {
+  const vals = {}; Object.entries(R.v || {}).forEach(([k, x]) => vals[k] = SCR[x]);
+  const keys = Object.keys(vals).filter(k => ALL_ITEMS.includes(k));
+  const good = keys.filter(k => vals[k] === 'good'), limit = keys.filter(k => vals[k] === 'limit'), pain = keys.filter(k => vals[k] === 'pain');
+  const helpers = helperList(vals, eqSetOf(R.e)).slice(0, 6);
+  return {vals, good, limit, pain, helpers};
+}
+function groupKeys(keys) {
+  return ASSESS.map(sec => ({name: sec.k === 'core' ? '코어' : SECN[sec.k], items: keys.filter(k => k.startsWith(sec.k + '.')).map(k => itemLabel(k).split(' · ').slice(1).join(' · '))})).filter(g => g.items.length);
+}
+function reportText(R, link) {
+  const P = reportParts(R);
+  let t = `[김봉진 PT_SSAM] ${R.n}님 움직임 평가 결과 (${fd(R.d)})\n\n✅ 잘 되는 부분 ${P.good.length}개\n`;
+  if (P.limit.length) t += `\n🔸 연습이 필요한 부분\n${groupKeys(P.limit).map(g => `- ${g.name}: ${g.items.join(', ')}`).join('\n')}\n`;
+  if (P.pain.length) t += `\n⚠️ 불편함이 있었던 부분 (무리하지 않기)\n${groupKeys(P.pain).map(g => `- ${g.name}: ${g.items.join(', ')}`).join('\n')}\n`;
+  if (P.helpers.length) t += `\n🏠 집에서 해볼 운동\n${P.helpers.map((h, i) => { const e = EXM[h.id]; return `${i + 1}. ${e.ko} — ${e.dose[0]}세트 × ${e.dose[1]}\n   ${e.h}`; }).join('\n')}\n`;
+  if (link) t += `\n자세히 보기 👉 ${link}\n`;
+  t += '\n※ 진단이 아닌 움직임 평가예요. 운동 중 통증이 생기면 멈추고 알려주세요.';
+  return t;
+}
+function pReport() {
+  let R; try { R = JSON.parse(b64d(CUR.id || '')); } catch (e) { return emptyBox('결과 링크가 올바르지 않아요', '트레이너에게 링크를 다시 요청해 주세요.'); }
+  const P = reportParts(R);
+  const rows = keys => groupKeys(keys).map(g => `<div class="li" style="padding:9px 0;align-items:flex-start"><b style="min-width:84px">${esc(g.name)}</b><span class="small" style="flex:1">${g.items.map(esc).join(' · ')}</span></div>`).join('');
+  return `<div class="rep">
+    <div class="hero"><div class="k">김봉진 PT_SSAM · 움직임 평가 결과</div><h1 style="margin-top:10px">${esc(R.n)}님 평가 결과예요</h1><p>${fd(R.d)}${R.t ? ' · 담당 ' + esc(R.t) + ' 트레이너' : ''}</p></div>
+    <div class="grid mt" style="grid-template-columns:repeat(3,1fr);gap:10px">
+      <div class="card stat"><small>잘 되는 부분</small><b class="lime">${P.good.length}</b></div>
+      <div class="card stat"><small>연습 필요</small><b style="color:var(--amber)">${P.limit.length}</b></div>
+      <div class="card stat"><small>불편했던 부분</small><b style="color:var(--red)">${P.pain.length}</b></div></div>
+    ${P.limit.length ? `<div class="card mt"><h2>🔸 연습이 필요한 부분</h2><p class="small muted">조금 더 연습하면 좋아지는 움직임이에요.</p>${rows(P.limit)}</div>` : ''}
+    ${P.pain.length ? `<div class="card mt"><h2>⚠️ 불편함이 있었던 부분</h2><p class="small muted">이 동작은 통증이 없는 범위에서만 해 주세요. 불편함이 계속되면 꼭 알려주세요.</p>${rows(P.pain)}</div>` : ''}
+    ${P.helpers.length ? `<div class="card mt"><h2>🏠 집에서 해볼 운동</h2><p class="small muted">하루 10~15분, 편안한 범위에서 천천히 해 보세요.</p>
+      ${P.helpers.map((h, i) => { const e = EXM[h.id]; return `<div class="it" style="display:block"><div class="nm">${i + 1}. ${esc(e.ko)}<small>${esc(e.en)}</small></div>
+        <div class="meta"><span class="tag">${e.dose[0]}세트 × ${esc(e.dose[1])}</span>${e.dose[2] ? `<span class="tag">휴식 ${e.dose[2]}초</span>` : ''}</div>
+        <div class="small" style="margin-top:8px">${esc(e.h)}</div><div class="cue">▸ ${esc(e.q.replace(/"/g, ''))}</div><div class="why">주의: ${esc(e.c)}</div>
+        <div class="tiny muted" style="margin-top:4px">도움 되는 부분: ${h.keys.slice(0, 3).map(itemLabel).join(', ')}</div></div>`; }).join('')}</div>` : ''}
+    ${!P.limit.length && !P.pain.length ? `<div class="card mt">${emptyBox('평가한 움직임이 모두 좋아요 👍', '지금처럼 꾸준히 운동해요!')}</div>` : ''}
+    <p class="tiny muted mt">※ 이 결과는 진단이 아닌 움직임 평가예요. 운동 중 통증이 생기면 멈추고 트레이너에게 알려주세요.</p>
+  </div>`;
+}
+let SHARE = null;
+function openShare(m, a) {
+  const R = reportData(m, a); const link = reportLink(R); const P = reportParts(R); SHARE = {link, text: reportText(R, link), name: R.n};
+  const local = /localhost|127\.0\.0\.1/.test(location.host);
+  openModal(`<h2>회원에게 결과 보내기</h2><p class="small muted">${esc(m.name)} · ${fd(a.date)} 평가 — 잘 되는 부분 ${P.good.length} · 연습 필요 ${P.limit.length} · 불편 ${P.pain.length} · 집에서 할 운동 ${P.helpers.length}개</p>
+    <div class="note" style="white-space:pre-wrap;max-height:38vh;overflow:auto;font-size:12.5px;color:var(--txt)">${esc(reportText(R))}</div>
+    <div class="grid g2 mt" style="gap:8px">
+      ${navigator.share ? '<button class="btn pri" data-act="shareNative">📤 카톡 등으로 공유</button>' : ''}
+      <button class="btn ${navigator.share ? '' : 'pri'}" data-act="shareCopy" data-v="text">문자 내용 복사 (링크 포함)</button>
+      <button class="btn" data-act="shareCopy" data-v="link">링크만 복사</button>
+      <a class="btn ghost" href="${esc(link)}" target="_blank" rel="noopener">회원 화면 미리보기</a>
+    </div>
+    <p class="tiny muted mt">링크에는 이름과 평가 결과만 담기고, 코치 메모와 다른 회원 정보는 들어가지 않아요.${local ? '<br><b style="color:var(--amber)">지금은 내 컴퓨터 주소라 회원이 열 수 없어요. 공개 주소(is.gd/ptssam)에서 보내 주세요.</b>' : ''}</p>`);
+}
+function copyText(t, msg) { navigator.clipboard.writeText(t).then(() => toast(msg), () => toast('복사에 실패했어요', true)); }
+
 /* ---------------- 09 설정 ---------------- */
 function pSettings() {
   const st = DB.settings;
@@ -1430,6 +1502,12 @@ const ACTS = {
   assessToPlan: () => { saveAssessRecord(AS.memberId, AS.date, AS.vals, AS.memos, AS.note, AS.editingId); const id = AS.memberId; B.memberId = ''; bSelectMember(id); toast('평가를 저장했어요'); go('#/builder/' + id); },
   editAssess: (el, ev) => { ev.preventDefault(); const a = DB.assessments.find(x => x.id === el.dataset.id); loadAssessState(a.memberId, a.id); if (CUR.page === 'assess' && CUR.id === a.memberId) render(); else go('#/assess/' + a.memberId); },
   corrective: () => corrective(),
+  shareAssess: el => { let a;
+    if (el.dataset.id) a = DB.assessments.find(x => x.id === el.dataset.id);
+    else { if (!Object.keys(AS.vals).length) { toast('평가한 항목이 없어요', true); return; } a = saveAssessRecord(AS.memberId, AS.date, AS.vals, AS.memos, AS.note, AS.editingId); AS.editingId = a.id; }
+    openShare(memberById(a.memberId), a); },
+  shareNative: () => navigator.share({title: SHARE.name + '님 움직임 평가 결과', text: SHARE.text}).catch(() => {}),
+  shareCopy: el => el.dataset.v === 'link' ? copyText(SHARE.link, '링크를 복사했어요') : copyText(SHARE.text, '문자 내용을 복사했어요'),
   newAssess: () => { loadAssessState(AS.memberId); render(); },
   delAssess: el => confirmBox('이 평가 기록을 삭제할까요? 되돌릴 수 없어요.', () => { DB.assessments = DB.assessments.filter(a => a.id !== el.dataset.id); if (AS.editingId === el.dataset.id) loadAssessState(AS.memberId); save(); toast('삭제했어요'); render(); }),
   // 빌더
