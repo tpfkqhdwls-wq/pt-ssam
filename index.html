@@ -107,6 +107,10 @@ details.sec>summary .nm{font-weight:700;flex:1;min-width:120px}
 .seg button.on.pain{background:var(--red);color:#111;border-color:var(--red);font-weight:700}
 .seg button.on.na{background:#454a54;color:#fff;border-color:#454a54}
 .prev{font-size:11px;color:#7d828c;margin-right:6px}
+.help{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.help:empty{display:none}
+.help .hl{font-size:11px;font-weight:800;color:var(--lime);margin-right:2px}
+.chip.sm{padding:3px 9px;font-size:12px}
 .secmemo{padding:8px 14px 12px}
 .secmemo input{font-size:13px;padding:7px 10px}
 /* builder */
@@ -433,6 +437,48 @@ const SEC_FIX = {
   hinge:{mob:['rockback'],pat:['dowel']},
   lunge:{mob:['hipflex','kneewall'],pat:['splitiso','tripod']}
 };
+/* 평가 항목별 '도와주는 운동' — 제한 관찰·불편함일 때 추천 (진단이 아닌 움직임 개선용 제안) */
+const HELP = {
+  'breath.nat':['croc','br360'],'breath.chest':['croc','br360'],'breath.belly':['br360','croc'],'breath.rib':['br360','hiplift'],'breath.shrug':['croc','br360'],'breath.disc':['croc','childbr'],'breath.b360':['br360','brace'],
+  'pelvis.ant':['ptilt','catcow'],'pelvis.post':['ptilt','hiplift'],'pelvis.neutral':['ptilt','hiplift'],'pelvis.lr':['sideabd','hip9090'],'pelvis.ctrl':['hiplift','deadbug'],'pelvis.hinge':['dowel','rockback'],
+  'hip.flex':['rockback','hip9090'],'hip.ext':['hipflex','bridge','couch'],'hip.ir':['hip9090','rockback'],'hip.er':['hip9090','wgs'],'hip.abd':['sideabd','bandwalk'],'hip.add':['copen','hip9090'],'hip.lr':['hip9090','sideabd'],'hip.disc':['hip9090','rockback'],
+  'tspine.rotL':['openbook','quadrot'],'tspine.rotR':['openbook','quadrot'],'tspine.ext':['benchext','openbook'],'tspine.trunk':['quadrot','openbook'],'tspine.lr':['openbook','quadrot'],
+  'scap.oh':['wallslide','benchext','hang'],'scap.upr':['wallslide','foamwall'],'scap.move':['scappu','ytraise'],'scap.lr':['ytraise','er'],'scap.rib':['wallslide','deadbug'],'scap.lumbar':['deadbug','wallslide'],'scap.disc':['cars','er'],
+  'squat.foot':['shortfoot','tripod'],'squat.heel':['kneewall','boxsquat'],'squat.knee':['bandwalk','sideabd','boxsquat'],'squat.wt':['boxsquat','splitiso'],'squat.pelvis':['rockback','boxsquat'],'squat.trunk':['kneewall','boxsquat'],'squat.depth':['rockback','kneewall','boxsquat'],'squat.bal':['tripod','boxsquat'],'squat.disc':['boxsquat','spanish'],
+  'hinge.fold':['dowel','rockback'],'hinge.back':['dowel','rockback'],'hinge.lumbar':['dowel','catcow','deadbug'],'hinge.knee':['dowel'],'hinge.ctrl':['dowel','birddog'],'hinge.lr':['bridge','dowel'],'hinge.disc':['bridge','rockback'],
+  'lunge.bal':['tripod','splitiso'],'lunge.front':['splitiso','stepdown'],'lunge.knee':['stepdown','bandwalk'],'lunge.pelvis':['sideabd','splitiso'],'lunge.trunk':['suitcase','splitiso'],'lunge.lr':['splitiso','tripod'],'lunge.disc':['splitiso','stepup'],
+  'core.upper':['mcgill','crunch'],'core.lower':['revcrunch','deadbug'],'core.side':['sideplank','pallof','bandpallof'],'core.deep':['brace','deadbug','birddog']
+};
+function itemLabel(k) { const [s, i] = k.split('.'); const sec = ASSESS.find(x => x.k === s); const it = sec && sec.items.find(x => x[0] === i); return (s === 'core' ? '코어' : SECN[s]) + ' · ' + (it ? it[1].replace(/\s*\(.*\)$/, '') : i); }
+const eqSetOf = eq => new Set(['bw', ...(eq || Object.keys(EQ))]);
+function helpersFor(key, eq, avoid, n = 2) {
+  const ids = (HELP[key] || []).filter(id => EXM[id] && eqOK(EXM[id], eq));
+  const ok = ids.filter(id => !avoid || !hasStress(EXM[id], avoid));
+  return (ok.length ? ok : ids).slice(0, n);
+}
+function helperList(vals, eq, avoid, secFilter) {
+  const map = new Map();
+  for (const [k, v] of Object.entries(vals || {})) {
+    if (v !== 'limit' && v !== 'pain') continue;
+    if (secFilter && !secFilter(k.split('.')[0])) continue;
+    helpersFor(k, eq, avoid).forEach((id, rank) => {
+      const h = map.get(id) || {id, keys: [], pain: false, score: 0};
+      h.keys.push(k); h.pain = h.pain || v === 'pain'; h.score += (rank === 0 ? 2 : 1) + (v === 'pain' ? .5 : 0); map.set(id, h);
+    });
+  }
+  return [...map.values()].sort((a, b) => b.score - a.score);
+}
+function helpRow(key, v, eq) {
+  if (v !== 'limit' && v !== 'pain') return '';
+  const ids = helpersFor(key, eq); if (!ids.length) return '';
+  return `<span class="hl">도와주는 운동</span>${ids.map(id => `<button class="chip sm" data-act="exInfo" data-id="${id}">${esc(EXM[id].ko)}</button>`).join('')}${v === 'pain' ? '<span class="tiny" style="color:var(--red)">통증 없는 범위에서만 · 지속되면 전문가 확인</span>' : ''}`;
+}
+function helpSummary(vals, eq) {
+  const hl = helperList(vals, eq);
+  if (!hl.length) return '<p class="small muted">제한 관찰·불편함 항목이 생기면 여기에 도와주는 운동이 모여요.</p>';
+  return hl.slice(0, 10).map(h => `<div class="li" style="padding:7px 0"><span><b class="small" data-act="exInfo" data-id="${h.id}" style="cursor:pointer">${esc(EXM[h.id].ko)}</b><br><span class="tiny muted">${h.keys.slice(0, 3).map(itemLabel).join(', ')}${h.keys.length > 3 ? ` 외 ${h.keys.length - 3}` : ''}</span></span>${h.pain ? stTag('pain') : stTag('limit')}</div>`).join('')
+    + (hl.length > 10 ? `<p class="tiny muted">외 ${hl.length - 10}개</p>` : '');
+}
 const SEC_STRESS = {squat:['squat'],hinge:['hinge'],lunge:['lunge'],scap:['overhead'],hip:['deepHip'],tspine:['rotation'],pelvis:[],breath:[]};
 const PAT_SEC = {squat:'squat',hinge:'hinge',lunge:'lunge',vpush:'scap',vpull:'scap'};
 const PATN = {squat:'스쿼트',hinge:'힙힌지',lunge:'런지',hpush:'수평 밀기',vpush:'수직 밀기',hpull:'수평 당기기',vpull:'수직 당기기'};
@@ -503,7 +549,7 @@ function makeCtx(o) {
   const lr = Object.entries(vals).some(([k, v]) => /\.(lr|wt)$/.test(k) && (v === 'limit' || v === 'pain'));
   const eq = new Set(['bw', ...(o.eq || [])]);
   const goals2 = (o.goals2 || []).filter(g => g !== o.goal);
-  const ctx = {G, lvl, setAdj: X.adj, sec, core, avoid, lr, eq, minutes: +o.minutes || 60, coreMode: o.coreMode || 'two', coreZones: o.coreZones || [], parts: o.parts || [],
+  const ctx = {G, lvl, setAdj: X.adj, sec, core, vals, avoid, lr, eq, minutes: +o.minutes || 60, coreMode: o.coreMode || 'two', coreZones: o.coreZones || [], parts: o.parts || [],
     finisher: G.finisher || goals2.some(g => GOALS[g] && GOALS[g].finisher), mobPlus: G.mob || goals2.includes('posture'), usedPlan: new Set(), reasons: []};
   const R = (t, s) => ctx.reasons.push({t, s});
   R(`목표 ‘${G.name}’${goals2.length ? ' (+ ' + goals2.map(g => GOALS[g].name).join(', ') + ')' : ''} → 메인 ${G.reps}회 · ${G.rir} · 휴식 ${G.rest}초 기준`, 'good');
@@ -621,13 +667,13 @@ function buildSession(day, ctx, n) {
   // 2. 가동성
   const cap = {30: [1, 1], 45: [2, 1], 60: [3, 2], 90: [4, 2]}[ctx.minutes] || [2, 1];
   const mobCap = cap[0] + (ctx.mobPlus ? 1 : 0), patCap = cap[1];
-  const flagged = MOVE_SECS.filter(k => k !== 'breath' && (sec[k] === 'limit' || sec[k] === 'pain') && D.rel.includes(k))
-    .sort((a, b) => (D.rel.includes(b) - D.rel.includes(a)) || ((sec[b] === 'pain') - (sec[a] === 'pain')));
-  for (const k of flagged) {
+  // 평가에서 제한 관찰·불편함이 나온 항목의 '도와주는 운동'을 가동성·패턴 단계에 배치
+  const helpers = helperList(ctx.vals, ctx.eq, ctx.avoid, k => D.rel.includes(k) && k !== 'breath');
+  const hWhy = h => `도와주는 운동 — ${h.keys.slice(0, 2).map(itemLabel).join(', ')}${h.keys.length > 2 ? ' 외 ' + (h.keys.length - 2) : ''} ${h.pain ? '불편함 (통증 없는 범위)' : '제한 관찰'}`;
+  for (const h of helpers) {
+    const ex = EXM[h.id]; if (!['mob', 'prep', 'cool'].includes(ex.role)) continue;
     if (s.blocks.mob.length >= mobCap) break;
-    const f = SEC_FIX[k]; if (!f.mob) continue;
-    const id = pickFrom(f.mob, ctx, used);
-    if (id) add('mob', id, null, `${SECN[k]} ${ST[sec[k]]} → 움직임 범위 확인·확보 (반응 관찰)`);
+    add('mob', h.id, null, hWhy(h));
   }
   if (!s.blocks.mob.length) { const id = pickFrom(D.defMob, ctx, used); if (id) add('mob', id, null, `${D.name} 운동 전 전반적 가동성 준비`); }
   if (ctx.mobPlus && s.blocks.mob.length < mobCap) { const id = pickFrom(D.defMob, ctx, used); if (id) add('mob', id, null, '자세·움직임 개선 목표 → 가동성 추가'); }
@@ -635,13 +681,10 @@ function buildSession(day, ctx, n) {
   const slots = D.slots.length ? D.slots.slice() : customSlots(ctx.parts);
   if (day.k !== 'custom') ctx.parts.forEach(p => { if (!slots.some(x => x.cats && x.cats.includes(p))) slots.push(C([p], 'acc')); });
   const dayPats = new Set(slots.filter(x => x.r === 'main' && x.pat).flatMap(x => x.pat));
-  for (const k of flagged) {
+  for (const h of helpers) {
+    const ex = EXM[h.id]; if (!['pat', 'acc'].includes(ex.role)) continue;
     if (s.blocks.pat.length >= patCap) break;
-    const f = SEC_FIX[k]; if (!f.pat) continue;
-    const relevant = Object.entries(PAT_SEC).some(([p, sk]) => sk === k && dayPats.has(p));
-    if (!relevant) continue;
-    const id = pickFrom(f.pat, ctx, used);
-    if (id) add('pat', id, null, `${SECN[k]} ${ST[sec[k]]} → 메인 운동 전 패턴 연습`);
+    add('pat', h.id, null, hWhy(h));
   }
   // 6. 복부
   const coreMin = ctx.coreMode === 'none' ? 0 : ({30: 5, 45: 8, 60: 10, 90: 15}[ctx.minutes] || 8);
@@ -727,8 +770,9 @@ const emptyBox = (title, text, btn) => `<div class="empty"><b>${title}</b>${text
 
 /* ---------------- 평가 체크리스트 컴포넌트 ---------------- */
 const SCOPES = {};
-function checklist(scope, vals, memos, prev) {
-  SCOPES[scope] = {vals, memos};
+function checklist(scope, vals, memos, prev, eqArr) {
+  const eq = eqSetOf(eqArr);
+  SCOPES[scope] = {vals, memos, eq};
   return ASSESS.map(sec => {
     const [c, t] = secCount(vals, sec.k);
     return `<details class="sec" open data-sec="${sec.k}">
@@ -737,18 +781,19 @@ function checklist(scope, vals, memos, prev) {
         <button class="btn sm ghost" data-act="secAll" data-scope="${scope}" data-sec="${sec.k}" data-v="good">모두 양호</button>
         <button class="btn sm ghost" data-act="secAll" data-scope="${scope}" data-sec="${sec.k}" data-v="na">초기화</button></summary>
       ${sec.items.map(([ik, lb, hint]) => { const key = sec.k + '.' + ik; const v = vals[key] || 'na'; const pv = prev && prev[key];
-        return `<div class="arow" data-key="${key}"><div class="lb">${lb}${hint ? `<small>${hint}</small>` : ''}</div><div class="seg">${prev ? `<span class="prev">이전 ${ST[pv || 'na']}</span>` : ''}${['good', 'limit', 'pain', 'na'].map(s => `<button class="${s} ${v === s ? 'on' : ''}" data-act="st" data-scope="${scope}" data-key="${key}" data-v="${s}">${ST[s]}</button>`).join('')}</div></div>`; }).join('')}
+        return `<div class="arow" data-key="${key}"><div class="lb">${lb}${hint ? `<small>${hint}</small>` : ''}</div><div class="seg">${prev ? `<span class="prev">이전 ${ST[pv || 'na']}</span>` : ''}${['good', 'limit', 'pain', 'na'].map(s => `<button class="${s} ${v === s ? 'on' : ''}" data-act="st" data-scope="${scope}" data-key="${key}" data-v="${s}">${ST[s]}</button>`).join('')}</div><div class="help">${helpRow(key, v, eq)}</div></div>`; }).join('')}
       <div class="secmemo"><input type="text" placeholder="${sec.name} 메모 (좌우·관찰 내용 등)" data-memo="${sec.k}" data-scope="${scope}" value="${esc((memos || {})[sec.k] || '')}"></div>
     </details>`;
   }).join('');
 }
 function coreBadge(vals) { const v = ZK.map(z => vals['core.' + z]).filter(Boolean); if (v.includes('pain')) return 'pain'; if (v.includes('limit')) return 'limit'; return v.length ? 'good' : 'na'; }
 function refreshSec(scope, k) {
-  const {vals} = SCOPES[scope]; const det = $(`[data-scope-root="${scope}"] details[data-sec="${k}"]`); if (!det) return;
+  const {vals, eq} = SCOPES[scope]; const det = $(`[data-scope-root="${scope}"] details[data-sec="${k}"]`); if (!det) return;
   const [c, t] = secCount(vals, k); det.querySelector('[data-cnt]').textContent = `${c}/${t}`;
   det.querySelector('[data-badge]').innerHTML = stTag(k === 'core' ? coreBadge(vals) : secStatus(vals, k));
-  det.querySelectorAll('.arow').forEach(r => { const v = vals[r.dataset.key] || 'na'; r.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); });
+  det.querySelectorAll('.arow').forEach(r => { const v = vals[r.dataset.key] || 'na'; r.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); r.querySelector('.help').innerHTML = helpRow(r.dataset.key, v, eq); });
   const pct = $(`[data-pct="${scope}"]`); if (pct) pct.textContent = assessedPct(vals) + '%';
+  const hs = $(`[data-helpsum="${scope}"]`); if (hs) hs.innerHTML = helpSummary(vals, eq);
 }
 function assessSummary(vals) {
   return `<div class="chips">${ASSESS.map(s => `<span class="tiny" style="display:inline-flex;gap:4px;align-items:center;margin-right:6px">${s.k === 'core' ? '코어' : SECN[s.k]} ${stTag(s.k === 'core' ? coreBadge(vals) : secStatus(vals, s.k))}</span>`).join('')}</div>`;
@@ -921,9 +966,12 @@ function pAssess() {
   </div></div>
   ${!m ? `<div class="card">${emptyBox('평가할 회원을 선택하세요', DB.members.length ? '' : '먼저 회원을 등록해야 합니다.', DB.members.length ? '' : `<button class="btn pri" data-act="newMember" data-then="assess">+ 회원 등록</button>`)}</div>` : `
   <div class="grid" style="grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start" id="asGrid">
-    <div data-scope-root="assess">${checklist('assess', AS.vals, AS.memos)}</div>
+    <div data-scope-root="assess">${checklist('assess', AS.vals, AS.memos, null, m.eq)}</div>
     <div class="card sticky"><h3>평가 진행률 <span class="lime" data-pct="assess">${assessedPct(AS.vals)}%</span></h3>
       <p class="small muted">미평가 항목은 플랜 생성 시 ‘정상’으로 가정하지 않고 보수적 강도로 관찰하도록 반영됩니다.</p>
+      <hr><h3>도와주는 운동</h3><p class="tiny muted" style="margin-top:-4px">제한 관찰·불편함 항목에 맞춘 추천이에요. 원인을 진단하는 게 아니라 움직임 개선을 돕는 운동입니다.</p>
+      <div data-helpsum="assess">${helpSummary(AS.vals, eqSetOf(m.eq))}</div>
+      <button class="btn block mt" data-act="corrective">▶ 도와주는 운동 루틴 만들기</button>
       <label class="f mt">종합 메모</label><textarea data-bind="AS.note" placeholder="전체 관찰 내용, 회원이 말한 불편감 등">${esc(AS.note)}</textarea>
       <button class="btn pri block mt" data-act="saveAssess">${AS.editingId ? '평가 수정 저장' : '평가 저장'}</button>
       <button class="btn block mt" data-act="assessToPlan">저장 후 맞춤 플랜 생성 →</button>
@@ -932,6 +980,28 @@ function pAssess() {
       ${AS.editingId ? `<button class="btn ghost block mt" data-act="newAssess">+ 새 평가 시작</button>` : ''}
     </div>
   </div>`}`;
+}
+function corrective() {
+  const m = memberById(AS.memberId); if (!m) return;
+  const ctx = makeCtx({goal: 'posture', exp: m.exp, eq: m.eq, disc: m.disc, assess: AS.vals});
+  const hl = helperList(AS.vals, ctx.eq, ctx.avoid);
+  if (!hl.length) { toast('제한 관찰·불편함 항목이 없어요', true); return; }
+  saveAssessRecord(AS.memberId, AS.date, AS.vals, AS.memos, AS.note, AS.editingId);
+  const s = {u: uid(), name: '도와주는 운동 루틴', type: 'corrective', blocks: {prep: [], mob: [], pat: [], main: [], acc: [], core: [], cool: []}};
+  const why = h => `${h.keys.slice(0, 2).map(itemLabel).join(', ')}${h.keys.length > 2 ? ' 외 ' + (h.keys.length - 2) : ''} ${h.pain ? '불편함 → 통증 없는 범위에서' : '제한 관찰'}`;
+  let t = 0;
+  for (const h of hl) {
+    const ex = EXM[h.id];
+    const ph = ex.role === 'prep' ? 'prep' : ['mob', 'cool'].includes(ex.role) ? 'mob' : ex.role === 'core' ? 'core' : 'pat';
+    const it = mkItem(ex, ph === 'core' ? 'core' : 'prep', ctx, {sets: Math.min(2, ex.dose[0]), rpe: ph === 'core' || ph === 'pat' ? 'RIR 3' : '-'}, why(h));
+    if (t + est(it) > 26 * 60) continue;
+    s.blocks[ph].push(it); t += est(it);
+  }
+  s.blocks.cool.push(mkItem(EXM.reach, 'cool', ctx, {sets: 1, rest: 0}, '호흡 정리'));
+  const now = new Date().toISOString();
+  const p = {id: uid(), memberId: m.id, title: `${m.name} · 도와주는 운동 루틴`, date: today(), opt: {goal: 'posture', goals2: [], exp: m.exp, minutes: 30, mode: 'single', freq: m.freq, split: 'custom', parts: [], coreMode: 'stab', coreZones: [], eq: m.eq, disc: m.disc, assess: clone(AS.vals)},
+    sessions: [s], reasons: [{t: '평가에서 제한 관찰·불편함이 나온 항목에 맞춘 도와주는 운동 루틴 (진단이 아닌 움직임 개선용). 수업 전 워밍업이나 홈 숙제로 활용하세요.', s: 'limit'}], assessSnap: clone(AS.vals), created: now, updated: now};
+  DB.programs.push(p); save(); toast('도와주는 운동 루틴을 만들었어요'); go('#/program/' + p.id);
 }
 function saveAssessRecord(memberId, date, vals, memos, note, id) {
   if (id) { const a = DB.assessments.find(x => x.id === id); Object.assign(a, {date, vals: clone(vals), memos: clone(memos || {}), note}); save(); return a; }
@@ -961,7 +1031,7 @@ function pBuilder() {
     <section class="card" id="bMid">
       <div class="step"><span class="num">STEP 3</span><b>움직임 평가 입력</b><span class="tiny muted" style="margin-left:auto">진행률 <b class="lime" data-pct="builder">${assessedPct(B.assess)}%</b></span></div>
       <p class="small muted" style="margin-top:-4px">${B.assessFrom ? `최근 평가(${fd(B.assessFrom)})를 불러왔어요. 오늘 다시 확인한 항목만 바꾸세요.` : '평가 기록이 없으면 모두 미평가로 시작합니다. 미평가는 정상으로 간주하지 않아요.'}</p>
-      <div data-scope-root="builder">${checklist('builder', B.assess, B.memos)}</div>
+      <div data-scope-root="builder">${checklist('builder', B.assess, B.memos, null, B.eq)}</div>
       <button class="btn block" data-act="bSaveAssess" ${B.memberId ? '' : 'disabled'}>이 평가를 회원 평가 기록으로 저장</button>
     </section>
     <section id="bRight"></section>
@@ -1245,7 +1315,7 @@ function pRetest() {
   else if (RT.view) { const r = DB.retests.find(x => x.id === RT.view); body = r ? retestView(r) : ''; }
   else if (RT.running) body = `
     <div class="grid" style="grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start" id="rtGrid">
-      <div data-scope-root="retest">${checklist('retest', RT.vals, RT.memos, base ? base.vals : null)}</div>
+      <div data-scope-root="retest">${checklist('retest', RT.vals, RT.memos, base ? base.vals : null, m.eq)}</div>
       <div class="card sticky"><h3>재평가 기록</h3>
         <label class="f">날짜</label><input type="date" value="${RT.date}" data-bind="RT.date">
         <label class="f mt">움직임 편안함 변화</label><input type="text" data-bind="RT.comfort" value="${esc(RT.comfort)}" placeholder="예: 스쿼트 시 무릎 불편 줄어듦">
@@ -1359,6 +1429,7 @@ const ACTS = {
   saveAssess: () => { const a = saveAssessRecord(AS.memberId, AS.date, AS.vals, AS.memos, AS.note, AS.editingId); AS.editingId = a.id; toast('평가를 저장했어요'); render(); },
   assessToPlan: () => { saveAssessRecord(AS.memberId, AS.date, AS.vals, AS.memos, AS.note, AS.editingId); const id = AS.memberId; B.memberId = ''; bSelectMember(id); toast('평가를 저장했어요'); go('#/builder/' + id); },
   editAssess: (el, ev) => { ev.preventDefault(); const a = DB.assessments.find(x => x.id === el.dataset.id); loadAssessState(a.memberId, a.id); if (CUR.page === 'assess' && CUR.id === a.memberId) render(); else go('#/assess/' + a.memberId); },
+  corrective: () => corrective(),
   newAssess: () => { loadAssessState(AS.memberId); render(); },
   delAssess: el => confirmBox('이 평가 기록을 삭제할까요? 되돌릴 수 없어요.', () => { DB.assessments = DB.assessments.filter(a => a.id !== el.dataset.id); if (AS.editingId === el.dataset.id) loadAssessState(AS.memberId); save(); toast('삭제했어요'); render(); }),
   // 빌더
@@ -1368,6 +1439,7 @@ const ACTS = {
     if (f === 'goal') B.goals2 = B.goals2.filter(g => g !== v);
     if (f === 'split' || f === 'freq') B.dayIdx = 0;
     if (f === 'coreMode') B.coreZones = B.coreZones.slice(0, v === 'one' ? 1 : 2);
+    if (f === 'eq' && SCOPES.builder) { SCOPES.builder.eq = eqSetOf(B.eq); ASSESS.forEach(x => refreshSec('builder', x.k)); }
     renderBLeft(); },
   generate: () => generate(),
   regen: () => generate(),
