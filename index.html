@@ -112,6 +112,14 @@ details.sec>summary .nm{font-weight:700;flex:1;min-width:120px}
 .help .hl{font-size:11px;font-weight:800;color:var(--lime);margin-right:2px}
 .chip.sm{padding:3px 9px;font-size:12px}
 .secmemo{padding:8px 14px 12px}
+.qsec{background:#1d2025;border:1px solid #2d3138;border-radius:13px;padding:12px 14px;margin-bottom:10px}
+.qh{display:flex;gap:8px;align-items:center;margin-bottom:9px;flex-wrap:wrap}
+.qh .code{font-weight:900;color:var(--lime);font-size:12px;min-width:26px}
+.qc{border:1px solid var(--line);background:transparent;border-radius:999px;padding:7px 12px;font-size:13px;color:var(--sub)}
+.qc:hover{border-color:#5b616c;color:var(--txt)}
+.qc.good{border-color:rgba(215,255,72,.35);color:#cfe88a}
+.qc.limit{background:var(--amber);border-color:var(--amber);color:#111;font-weight:700}
+.qc.pain{background:var(--red);border-color:var(--red);color:#111;font-weight:700}
 .secmemo input{font-size:13px;padding:7px 10px}
 /* builder */
 .builder{display:grid;gap:16px;grid-template-columns:340px minmax(0,1fr) minmax(0,1.15fr);align-items:start}
@@ -790,6 +798,33 @@ function checklist(scope, vals, memos, prev, eqArr) {
     </details>`;
   }).join('');
 }
+/* 빠른 체크: 차이가 보이는 항목만 눌러 체크 (한 번 = 제한 관찰, 두 번 = 불편함, 세 번 = 취소) */
+const isQuick = () => DB.settings.quick !== false;
+function assessView(scope, vals, memos, eqArr) {
+  const q = isQuick();
+  const tog = `<div class="row between mb"><div class="tabs" style="margin:0"><button class="${q ? 'on' : ''}" data-act="amode" data-v="quick">⚡ 빠른 체크</button><button class="${q ? '' : 'on'}" data-act="amode" data-v="full">전체 평가</button></div></div>`;
+  return tog + (q ? quickChecklist(scope, vals, memos, eqArr) : checklist(scope, vals, memos, null, eqArr));
+}
+function quickChecklist(scope, vals, memos, eqArr) {
+  SCOPES[scope] = {vals, memos, eq: eqSetOf(eqArr)};
+  return `<div class="note mb" style="color:var(--txt)">차이가 보이는 항목만 눌러 주세요. <span class="st limit">한 번 = 제한 관찰</span> <span class="st pain">두 번 = 불편함</span> <span class="st na">세 번 = 취소</span><br><span class="tiny muted">안 누른 항목은 미평가로 남아요. 그 동작을 봤고 문제가 없었다면 [나머지 양호]를 눌러 주세요.</span></div>`
+    + ASSESS.map(sec => `<div class="qsec" data-qsec="${sec.k}">${qsecHtml(scope, sec, vals)}</div>`).join('');
+}
+function qsecHtml(scope, sec, vals) {
+  const keys = sec.items.map(i => sec.k + '.' + i[0]);
+  const flagged = keys.filter(k => vals[k] === 'limit' || vals[k] === 'pain').length;
+  const seen = keys.some(k => vals[k] === 'good');
+  return `<div class="qh"><span class="code">${sec.code}</span><b>${sec.name}</b>${flagged ? `<span class="tiny" style="color:var(--amber)">${flagged}개 체크</span>` : ''}
+      <button class="btn sm ${seen ? 'pri' : 'ghost'}" style="margin-left:auto" data-act="qSeen" data-scope="${scope}" data-sec="${sec.k}">${seen ? '✓ 나머지 양호' : '나머지 양호'}</button></div>
+    <div class="chips">${sec.items.map(([ik, lb]) => { const k = sec.k + '.' + ik; const v = vals[k];
+      return `<button class="qc ${v || ''}" data-act="qt" data-scope="${scope}" data-key="${k}">${esc(lb.replace(/\s*\(.*\)$/, ''))}${v === 'limit' ? ' · 제한' : v === 'pain' ? ' · 불편' : ''}</button>`; }).join('')}</div>`;
+}
+function refreshQuick(scope, k) {
+  const S = SCOPES[scope]; const box = $(`[data-scope-root="${scope}"] [data-qsec="${k}"]`); if (!box) return;
+  box.innerHTML = qsecHtml(scope, ASSESS.find(s => s.k === k), S.vals);
+  const pct = $(`[data-pct="${scope}"]`); if (pct) pct.textContent = assessedPct(S.vals) + '%';
+  const hs = $(`[data-helpsum="${scope}"]`); if (hs) hs.innerHTML = helpSummary(S.vals, S.eq);
+}
 function coreBadge(vals) { const v = ZK.map(z => vals['core.' + z]).filter(Boolean); if (v.includes('pain')) return 'pain'; if (v.includes('limit')) return 'limit'; return v.length ? 'good' : 'na'; }
 function refreshSec(scope, k) {
   const {vals, eq} = SCOPES[scope]; const det = $(`[data-scope-root="${scope}"] details[data-sec="${k}"]`); if (!det) return;
@@ -963,7 +998,7 @@ function pAssess() {
   if (CUR.id && CUR.id !== AS.memberId) loadAssessState(CUR.id);
   const m = memberById(AS.memberId);
   const hist = m ? DB.assessments.filter(a => a.memberId === m.id).sort((a, b) => b.date.localeCompare(a.date)) : [];
-  return `<h1>회원 평가</h1><p class="lead">MOVEMENT ASSESSMENT · CORE ASSESSMENT — 각 항목을 <b class="lime">양호 / 제한 관찰 / 불편함 / 미평가</b>로 기록합니다. 평가하지 않은 항목은 정상으로 처리하지 않고 미평가로 남습니다.</p>
+  return `<h1>회원 평가</h1><p class="lead">차이가 나는 항목만 체크하고 → 바로 <b class="lime">부족한 부분 운동</b>을 만들어 회원에게 보내세요.</p>
   <div class="card mb"><div class="grid g3" style="gap:12px;align-items:end">
     <div><label class="f">회원</label><select data-act="asMember">${memberOpts(AS.memberId)}</select></div>
     <div><label class="f">평가 날짜</label><input type="date" value="${AS.date}" data-bind="AS.date"></div>
@@ -971,15 +1006,14 @@ function pAssess() {
   </div></div>
   ${!m ? `<div class="card">${emptyBox('평가할 회원을 선택하세요', DB.members.length ? '' : '먼저 회원을 등록해야 합니다.', DB.members.length ? '' : `<button class="btn pri" data-act="newMember" data-then="assess">+ 회원 등록</button>`)}</div>` : `
   <div class="grid" style="grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start" id="asGrid">
-    <div data-scope-root="assess">${checklist('assess', AS.vals, AS.memos, null, m.eq)}</div>
-    <div class="card sticky"><h3>평가 진행률 <span class="lime" data-pct="assess">${assessedPct(AS.vals)}%</span></h3>
-      <p class="small muted">미평가 항목은 플랜 생성 시 ‘정상’으로 가정하지 않고 보수적 강도로 관찰하도록 반영됩니다.</p>
-      <hr><h3>도와주는 운동</h3><p class="tiny muted" style="margin-top:-4px">제한 관찰·불편함 항목에 맞춘 추천이에요. 원인을 진단하는 게 아니라 움직임 개선을 돕는 운동입니다.</p>
+    <div data-scope-root="assess">${assessView('assess', AS.vals, AS.memos, m.eq)}</div>
+    <div class="card sticky"><h3>부족한 부분 → 도와주는 운동</h3><p class="tiny muted" style="margin-top:-4px">체크한 항목에 맞춘 추천이에요. 원인을 진단하는 게 아니라 움직임 개선을 돕는 운동입니다.</p>
       <div data-helpsum="assess">${helpSummary(AS.vals, eqSetOf(m.eq))}</div>
-      <button class="btn block mt" data-act="corrective">▶ 도와주는 운동 루틴 만들기</button>
-      <button class="btn pri block mt" data-act="shareAssess">📤 회원에게 결과 보내기</button>
+      <button class="btn pri block mt" data-act="corrective">⚡ 부족한 부분 운동 만들기</button>
+      <button class="btn block mt" data-act="shareAssess">📤 회원에게 결과 보내기</button>
+      <hr><p class="small muted">평가 진행률 <b class="lime" data-pct="assess">${assessedPct(AS.vals)}%</b> · 체크 안 한 항목은 ‘미평가’로 남고 정상으로 가정하지 않아요.</p>
       <label class="f mt">종합 메모</label><textarea data-bind="AS.note" placeholder="전체 관찰 내용, 회원이 말한 불편감 등">${esc(AS.note)}</textarea>
-      <button class="btn pri block mt" data-act="saveAssess">${AS.editingId ? '평가 수정 저장' : '평가 저장'}</button>
+      <button class="btn block mt" data-act="saveAssess">${AS.editingId ? '평가 수정 저장' : '평가 저장'}</button>
       <button class="btn block mt" data-act="assessToPlan">저장 후 맞춤 플랜 생성 →</button>
       <hr><h3>평가 기록</h3>
       ${hist.length ? hist.map(a => `<div class="li"><span class="small"><b>${fd(a.date)}</b> · ${assessedPct(a.vals)}%</span><span class="row"><button class="btn sm" data-act="editAssess" data-id="${a.id}">열기</button><button class="btn sm danger" data-act="delAssess" data-id="${a.id}">✕</button></span></div>`).join('') : '<p class="small muted">아직 없음</p>'}
@@ -993,7 +1027,7 @@ function corrective() {
   const hl = helperList(AS.vals, ctx.eq, ctx.avoid);
   if (!hl.length) { toast('제한 관찰·불편함 항목이 없어요', true); return; }
   saveAssessRecord(AS.memberId, AS.date, AS.vals, AS.memos, AS.note, AS.editingId);
-  const s = {u: uid(), name: '도와주는 운동 루틴', type: 'corrective', blocks: {prep: [], mob: [], pat: [], main: [], acc: [], core: [], cool: []}};
+  const s = {u: uid(), name: '부족한 부분 운동 루틴', type: 'corrective', blocks: {prep: [], mob: [], pat: [], main: [], acc: [], core: [], cool: []}};
   const why = h => `${h.keys.slice(0, 2).map(itemLabel).join(', ')}${h.keys.length > 2 ? ' 외 ' + (h.keys.length - 2) : ''} ${h.pain ? '불편함 → 통증 없는 범위에서' : '제한 관찰'}`;
   let t = 0;
   for (const h of hl) {
@@ -1005,9 +1039,9 @@ function corrective() {
   }
   s.blocks.cool.push(mkItem(EXM.reach, 'cool', ctx, {sets: 1, rest: 0}, '호흡 정리'));
   const now = new Date().toISOString();
-  const p = {id: uid(), memberId: m.id, title: `${m.name} · 도와주는 운동 루틴`, date: today(), opt: {goal: 'posture', goals2: [], exp: m.exp, minutes: 30, mode: 'single', freq: m.freq, split: 'custom', parts: [], coreMode: 'stab', coreZones: [], eq: m.eq, disc: m.disc, assess: clone(AS.vals)},
+  const p = {id: uid(), memberId: m.id, title: `${m.name} · 부족한 부분 운동 루틴`, date: today(), opt: {goal: 'posture', goals2: [], exp: m.exp, minutes: 30, mode: 'single', freq: m.freq, split: 'custom', parts: [], coreMode: 'stab', coreZones: [], eq: m.eq, disc: m.disc, assess: clone(AS.vals)},
     sessions: [s], reasons: [{t: '평가에서 제한 관찰·불편함이 나온 항목에 맞춘 도와주는 운동 루틴 (진단이 아닌 움직임 개선용). 수업 전 워밍업이나 홈 숙제로 활용하세요.', s: 'limit'}], assessSnap: clone(AS.vals), created: now, updated: now};
-  DB.programs.push(p); save(); toast('도와주는 운동 루틴을 만들었어요'); go('#/program/' + p.id);
+  DB.programs.push(p); save(); toast('부족한 부분 운동 루틴을 만들었어요'); go('#/program/' + p.id);
 }
 function saveAssessRecord(memberId, date, vals, memos, note, id) {
   if (id) { const a = DB.assessments.find(x => x.id === id); Object.assign(a, {date, vals: clone(vals), memos: clone(memos || {}), note}); save(); return a; }
@@ -1037,7 +1071,7 @@ function pBuilder() {
     <section class="card" id="bMid">
       <div class="step"><span class="num">STEP 3</span><b>움직임 평가 입력</b><span class="tiny muted" style="margin-left:auto">진행률 <b class="lime" data-pct="builder">${assessedPct(B.assess)}%</b></span></div>
       <p class="small muted" style="margin-top:-4px">${B.assessFrom ? `최근 평가(${fd(B.assessFrom)})를 불러왔어요. 오늘 다시 확인한 항목만 바꾸세요.` : '평가 기록이 없으면 모두 미평가로 시작합니다. 미평가는 정상으로 간주하지 않아요.'}</p>
-      <div data-scope-root="builder">${checklist('builder', B.assess, B.memos, null, B.eq)}</div>
+      <div data-scope-root="builder">${assessView('builder', B.assess, B.memos, B.eq)}</div>
       <button class="btn block" data-act="bSaveAssess" ${B.memberId ? '' : 'disabled'}>이 평가를 회원 평가 기록으로 저장</button>
     </section>
     <section id="bRight"></section>
@@ -1398,7 +1432,7 @@ function groupKeys(keys) {
 }
 function reportText(R, link) {
   const P = reportParts(R);
-  let t = `[김봉진 PT_SSAM] ${R.n}님 움직임 평가 결과 (${fd(R.d)})\n\n✅ 잘 되는 부분 ${P.good.length}개\n`;
+  let t = `[김봉진 PT_SSAM] ${R.n}님 움직임 평가 결과 (${fd(R.d)})\n${P.good.length ? `\n✅ 잘 되는 부분 ${P.good.length}개\n` : ''}`;
   if (P.limit.length) t += `\n🔸 연습이 필요한 부분\n${groupKeys(P.limit).map(g => `- ${g.name}: ${g.items.join(', ')}`).join('\n')}\n`;
   if (P.pain.length) t += `\n⚠️ 불편함이 있었던 부분 (무리하지 않기)\n${groupKeys(P.pain).map(g => `- ${g.name}: ${g.items.join(', ')}`).join('\n')}\n`;
   if (P.helpers.length) t += `\n🏠 집에서 해볼 운동\n${P.helpers.map((h, i) => { const e = EXM[h.id]; return `${i + 1}. ${e.ko} — ${e.dose[0]}세트 × ${e.dose[1]}\n   ${e.h}`; }).join('\n')}\n`;
@@ -1496,6 +1530,14 @@ const ACTS = {
   saveMemo: el => { const m = memberById(el.dataset.id); m.memo = $('#coachMemo').value; save(); toast('메모를 저장했어요'); },
   loadSample: () => loadSample(),
   // 평가
+  qt: el => { const S = SCOPES[el.dataset.scope]; const k = el.dataset.key; const nx = {limit: 'pain', pain: null}[S.vals[k]];
+    if (S.vals[k] === 'limit' || S.vals[k] === 'pain') { if (nx) S.vals[k] = nx; else delete S.vals[k]; } else S.vals[k] = 'limit';
+    refreshQuick(el.dataset.scope, k.split('.')[0]); },
+  qSeen: el => { const S = SCOPES[el.dataset.scope]; const sec = ASSESS.find(s => s.k === el.dataset.sec); const keys = sec.items.map(i => sec.k + '.' + i[0]);
+    const seen = keys.some(k => S.vals[k] === 'good');
+    keys.forEach(k => { if (S.vals[k] === 'limit' || S.vals[k] === 'pain') return; if (seen) delete S.vals[k]; else S.vals[k] = 'good'; });
+    refreshQuick(el.dataset.scope, sec.k); },
+  amode: el => { DB.settings.quick = el.dataset.v === 'quick'; save(); render(); },
   st: el => { const S = SCOPES[el.dataset.scope]; const k = el.dataset.key; if (el.dataset.v === 'na') delete S.vals[k]; else S.vals[k] = el.dataset.v; refreshSec(el.dataset.scope, k.split('.')[0]); },
   secAll: (el, ev) => { ev.preventDefault(); const S = SCOPES[el.dataset.scope]; const sec = ASSESS.find(s => s.k === el.dataset.sec); sec.items.forEach(([ik]) => { const k = sec.k + '.' + ik; if (el.dataset.v === 'na') delete S.vals[k]; else S.vals[k] = el.dataset.v; }); refreshSec(el.dataset.scope, sec.k); },
   saveAssess: () => { const a = saveAssessRecord(AS.memberId, AS.date, AS.vals, AS.memos, AS.note, AS.editingId); AS.editingId = a.id; toast('평가를 저장했어요'); render(); },
